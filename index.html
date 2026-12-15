@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工作坊空間預約</title>
+<meta name="claude:search" content="手機版工作坊空間租借預約系統。顧客選日期、開始時間、時長與設備，即時看到金額並送出預約，也能用電子郵件或手機查詢訂單；業主可確認、婉拒、取消訂單並設定暫停時段。計價與撞期檢查由瀏覽器內執行的 Python 程式完成，像一個小型場地訂位 App。">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1a1e);--ink:light-dark(#14262b,#e7efef);--mut:light-dark(#5b6d71,#9bb0b3);--teal:#0f4c5c;--teal2:light-dark(#e3eef0,#16323a);--coral:#e76f51;--line:light-dark(#d7e2e4,#25414a);--busy:light-dark(#c9d3d5,#33474d);--buf:light-dark(#e9eeef,#22363c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;overflow-x:clip}
+h1,h2{line-height:1.1;margin:0}h2{font-size:21px;margin-bottom:12px}
+button,input,select{font:inherit;font-size:16px}
+input,select{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);min-height:46px}
+:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+.wrap{max-width:760px;margin:0 auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--teal);color:#fff;padding:22px 0 0}
+header h1{font-size:34px;letter-spacing:.02em}
+header p{margin:6px 0 16px;color:#cfe3e7;font-size:15px}
+nav{display:flex;gap:4px}
+nav a{flex:1;text-align:center;color:#cfe3e7;text-decoration:none;padding:12px 4px;border-radius:12px 12px 0 0;font-weight:600;min-height:44px}
+nav a[aria-current=true]{background:var(--bg);color:var(--ink)}
+#py{font-size:13px;color:#cfe3e7;margin:0 0 12px}
+</style>
+<header>
+  <div class="wrap">
+    <h1>工作坊空間預約</h1>
+    <p>09:00–21:00｜最少 2 小時，之後每 30 分鐘一單位｜前後各留 15 分鐘整理</p>
+    <p class="demo" style="margin:0 0 6px;font-size:13px;color:#ffd7cb">示範版：預約資料只存在你自己的手機，別人看不到。</p>
+    <p id="py">正在載入 Python 計價與檢查程式…</p>
+    <nav>
+      <a href="#book" data-v="book">預約</a>
+      <a href="#query" data-v="query">查詢</a>
+      <a href="#admin" data-v="admin">業主</a>
+    </nav>
+  </div>
+</header>
+
+<style>
+main{padding:20px 0 48px}
+section[data-view]{display:none}section[data-view].on{display:block}
+.days{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x mandatory}
+.days button{flex:none;scroll-snap-align:start;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;padding:8px 12px;min-width:64px;min-height:56px;line-height:1.2;cursor:pointer}
+.days button b{display:block;font-size:18px}
+.days button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:#fff}
+.slots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:14px 0 6px}
+.slots button{border:0;border-radius:8px;padding:10px 0;min-height:44px;background:var(--teal2);color:var(--ink);font-size:15px;cursor:pointer}
+.slots button.busy{background:var(--busy);color:var(--mut);text-decoration:line-through;cursor:not-allowed}
+.slots button.buf{background:var(--buf);color:var(--mut)}
+.slots button.sel{background:var(--coral);color:#fff}
+.slots button.past{background:transparent;color:var(--mut);cursor:not-allowed}
+.legend{font-size:13px;color:var(--mut);display:flex;gap:14px;flex-wrap:wrap}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:4px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+label{display:block;font-weight:600;font-size:14px;margin-bottom:4px}
+.f{margin-top:14px}.err{color:var(--coral);font-size:14px;font-weight:600;margin-top:4px}
+.chk{display:flex;gap:10px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:10px;margin-top:8px;font-weight:600}
+.chk input{width:22px;height:22px;min-height:0;flex:none}.chk span:last-child{margin-left:auto;color:var(--mut);font-weight:400}
+.sum{position:sticky;bottom:0;background:var(--teal);color:#fff;margin:22px -16px 0;padding:14px 16px calc(14px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:12px}
+.sum div{flex:1;font-size:13px;color:#cfe3e7}.sum strong{display:block;font-size:26px;color:#fff;line-height:1.1}
+.btn{border:0;border-radius:12px;background:var(--coral);color:#fff;font-weight:700;padding:12px 18px;min-height:48px;cursor:pointer}
+.btn:disabled{opacity:.5;cursor:wait}
+.note{font-size:13px;color:var(--mut)}
+.ok{background:var(--teal2);border-left:4px solid var(--teal);padding:12px 14px;border-radius:8px;margin-bottom:14px}
+.bad{background:var(--teal2);border-left:4px solid var(--coral);padding:12px 14px;border-radius:8px;margin-bottom:14px}
+@media(max-width:420px){.grid{grid-template-columns:minmax(0,1fr)}}
+</style>
+<main class="wrap">
+<section data-view="book">
+  <div id="bookMsg"></div>
+  <h2>選日期與時段</h2>
+  <div class="days" id="days"></div>
+  <div class="slots" id="slots"></div>
+  <div class="legend"><span><i style="background:var(--teal2)"></i>可選</span><span><i style="background:var(--busy)"></i>已預約／不開放</span><span><i style="background:var(--buf)"></i>整理緩衝</span><span><i style="background:var(--coral)"></i>你的時段</span></div>
+
+  <form id="form" novalidate>
+    <div class="grid f">
+      <div><label for="start">開始時間</label><input type="time" id="start" step="300" value="14:00"></div>
+      <div><label for="dur">租借時長</label><select id="dur"></select></div>
+    </div>
+    <p class="note" id="endTxt"></p>
+    <div class="err" id="e_time"></div>
+
+    <h2 class="f" style="margin-top:22px">加租設備</h2>
+    <div id="eq"></div>
+
+    <h2 class="f" style="margin-top:22px">聯絡資料</h2>
+    <div class="grid">
+      <div><label for="name">姓名</label><input id="name" autocomplete="name"></div>
+      <div><label for="phone">手機 *</label><input id="phone" type="tel" inputmode="tel" placeholder="0912345678"><div class="err" id="e_phone"></div></div>
+      <div><label for="email">電子郵件 *</label><input id="email" type="email" inputmode="email"><div class="err" id="e_email"></div></div>
+      <div><label for="purpose">使用目的</label><input id="purpose" placeholder="例如：頌缽療癒、精油手作"></div>
+    </div>
+    <label class="chk"><input type="checkbox" id="flame"><span>會使用明火（香氛蠟燭等）</span></label>
+    <div class="f" id="flameBox" hidden><label for="flameTxt">明火品項 *</label><input id="flameTxt"><div class="err" id="e_open_flame_details"></div></div>
+
+    <div class="sum">
+      <div>場地 <span id="vFee">—</span>｜設備 <span id="eFee">—</span><strong id="total">—</strong></div>
+      <button class="btn" id="go" disabled>送出預約</button>
+    </div>
+  </form>
+</section>
+
+<section data-view="query">
+  <h2>查詢我的預約</h2>
+  <form id="qForm" class="grid">
+    <div><label for="q">電子郵件或手機</label><input id="q" required></div>
+    <div style="align-self:end"><button class="btn" style="width:100%">查詢</button></div>
+  </form>
+  <div id="qOut" class="f"></div>
+</section>
+
+<section data-view="admin">
+  <div id="adminGate"></div>
+  <h2>訂單審核</h2>
+  <div id="adm"></div>
+  <h2 style="margin-top:28px">暫停預約時段</h2>
+  <form id="boForm" class="grid">
+    <div><label for="boDate">日期</label><input type="date" id="boDate" required></div>
+    <label class="chk" style="align-self:end"><input type="checkbox" id="boAll"><span>整天</span></label>
+    <div><label for="boS">開始</label><input type="time" id="boS" value="12:00"></div>
+    <div><label for="boE">結束</label><input type="time" id="boE" value="14:00"></div>
+    <div><button class="btn" style="width:100%">新增暫停時段</button></div>
+  </form>
+  <div id="boList" class="f"></div>
+  <p class="note f">Google Calendar 同步在電腦版（Flask）才有；手機版只有訂單狀態。</p>
+</section>
+</main>
+
+<style>
+.card{border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.card h3{margin:0 0 6px;font-size:17px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row{display:flex;justify-content:space-between;gap:10px;font-size:15px;padding:3px 0}.row span:first-child{color:var(--mut)}
+.tag{font-size:12px;font-weight:700;padding:3px 9px;border-radius:99px;background:var(--teal2)}
+.tag.pending{background:#fde6c7;color:#7a4a00}.tag.confirmed{background:#cfe9dc;color:#16533a}.tag.rejected,.tag.cancelled{background:var(--busy);color:var(--mut)}
+.acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.acts button{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:8px 14px;min-height:44px;font-weight:600;cursor:pointer}
+.acts button.y{background:var(--teal);color:#fff;border-color:var(--teal)}
+</style>
+
+<script type="text/plain" id="py_pricing">def calculate_venue_fee(duration_minutes: int) -> int:
+    """依初次預約的租借分鐘數，回傳場地費（新臺幣整數元）。"""
+    if type(duration_minutes) is not int:
+        raise ValueError("租借時間必須是整數分鐘。")
+
+    if duration_minutes < 120 or duration_minutes % 30 != 0:
+        raise ValueError("租借時間至少為 120 分鐘，且必須是 30 的倍數。")
+
+    extra_half_hours = (duration_minutes - 120) // 30
+    return 300 + extra_half_hours * 75
+
+def calculate_price(duration_minutes, equipment_items):
+    venue_fee = calculate_venue_fee(duration_minutes)
+    equipment_details = []
+    seen_codes = set()
+
+    for item in equipment_items:
+        code = item["equipment_code"]
+        unit_price = item["unit_price"]
+
+        if code in seen_codes:
+            raise ValueError(f"設備不可重複選取：{code}")
+        seen_codes.add(code)
+
+        equipment_details.append({
+            "equipment_code": code,
+            "unit_price": unit_price,
+            "subtotal": unit_price,
+        })
+
+    equipment_fee = sum(item["subtotal"] for item in equipment_details)
+
+    return {
+        "venue_fee": venue_fee,
+        "equipment_fee": equipment_fee,
+        "equipment_details": equipment_details,
+        "total_amount": venue_fee + equipment_fee,
+    }</script>
+<script type="text/plain" id="py_validation">import re
+
+# [整合] 網頁表單送來的是字串 "1"／"on"，SQLite 存 1，都要視為「有用明火」
+_TRUTHY = (True, 1, "1", "true", "True", "on", "yes")
+
+
+def is_truthy(value) -> bool:
+    return value in _TRUTHY
+
+
+def validate_booking_form(form):
+    """回傳顧客聯絡資料與明火品項的欄位錯誤。"""
+    errors = {}
+
+    email = form.get("email")
+    if not isinstance(email, str) or not email.strip():
+        errors["email"] = "請填寫電子郵件。"
+    elif not re.fullmatch(r"[^@\s]+@[^@\s]+", email.strip()):
+        errors["email"] = "請輸入有效的電子郵件格式。"
+
+    phone = form.get("phone")
+    if not isinstance(phone, str) or not phone.strip():
+        errors["phone"] = "請以文字填寫手機號碼。"
+
+    if is_truthy(form.get("uses_open_flame")):  # [整合] 原本只認 True
+        details = form.get("open_flame_details")
+        if not isinstance(details, str) or not details.strip():
+            errors["open_flame_details"] = "請填寫使用明火的品項。"
+
+    return errors
+</script>
+<script type="text/plain" id="py_scheduling"># -*- coding: utf-8 -*-
+"""
+時段解析、緩衝與撞期判斷（作者：亦翔，原 Colab untitled0.py）
+
+整合時的修改（標 [整合] 處）：
+  1. 新增 SHARE_ADJACENT_BUFFER：規格寫「相鄰預約可共用緩衝」，預設兩筆租借只需隔 15 分鐘。
+     若全組決定要隔 30 分鐘（兩邊緩衝都算），改成 False 即可。
+  2. booking_id 改為 int | str（資料庫是整數）。
+  3. 新增約定接口 has_conflict(start_at, end_at, existing_bookings) -> bool。
+  4. 新增 overlaps_blackout()：檢查業主暫停時段。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, time, timedelta, timezone
+from typing import Iterable, Optional
+
+# 1. 台北時區 (UTC+8)
+TAIPEI_TZ = timezone(timedelta(hours=8), name="Asia/Taipei")
+
+# 2. 營業時間設定 (09:00 - 21:00)
+BUSINESS_OPEN_TIME = time(9, 0)
+BUSINESS_CLOSE_TIME = time(21, 0)
+
+# 3. 緩衝時間設定 (前後各 15 分鐘)
+BUFFER_MINUTES = 15
+
+# [整合] 相鄰預約是否共用緩衝：True → 兩筆租借最少隔 15 分；False → 最少隔 30 分
+SHARE_ADJACENT_BUFFER = True
+
+
+@dataclass(frozen=True)
+class Booking:
+  """既有或欲建立的訂單（儲存的是「使用者實際租借時段」，不含前後緩衝）"""
+
+  booking_id: int | str  # [整合] 資料庫為整數
+  start: datetime  # 需為 timezone-aware
+  end: datetime  # 需為 timezone-aware
+
+  def __post_init__(self):
+    if self.start.tzinfo is None or self.end.tzinfo is None:
+      raise ValueError("start 與 end 必須包含時區資訊（timezone-aware）")
+    # 統一轉為台北時區方便比對日期與營業時間
+    start_tpe = self.start.astimezone(TAIPEI_TZ)
+    end_tpe = self.end.astimezone(TAIPEI_TZ)
+    object.__setattr__(self, "start", start_tpe)
+    object.__setattr__(self, "end", end_tpe)
+
+    if self.end <= self.start:
+      raise ValueError("結束時間必須晚於開始時間")
+
+
+@dataclass(frozen=True)
+class CheckResult:
+  is_valid: bool
+  reason: str
+  buffered_start: Optional[datetime] = None
+  buffered_end: Optional[datetime] = None
+  conflicting_booking_id: Optional[str] = None
+
+
+def parse_flexible_datetime(
+    dt_input: datetime | str,
+    default_tz: timezone = TAIPEI_TZ,
+) -> datetime:
+  """
+    彈性時段解析：
+    支援 datetime 物件，或常見字串格式（ISO 格式、空白分隔、含或不含時區）。
+    若未帶時區，預設套用 default_tz (UTC+8)。
+    """
+  if isinstance(dt_input, datetime):
+    parsed = dt_input
+  elif isinstance(dt_input, str):
+    s = dt_input.strip()
+    # 支援尾端 'Z' (UTC)
+    if s.endswith("Z") or s.endswith("z"):
+      s = s[:-1] + "+00:00"
+
+    parsed = None
+    # 優先嘗試 ISO 8601（Python 3.11+ 支援大多數 ISO 格式）
+    try:
+      parsed = datetime.fromisoformat(s)
+    except ValueError:
+      # 備援常見格式
+      fallback_formats = [
+          "%Y/%m/%d %H:%M",
+          "%Y/%m/%d %H:%M:%S",
+          "%Y-%m-%d %H:%M",
+          "%Y-%m-%d %H:%M:%S",
+          "%Y.%m.%d %H:%M",
+      ]
+      for fmt in fallback_formats:
+        try:
+          parsed = datetime.strptime(s, fmt)
+          break
+        except ValueError:
+          continue
+
+    if parsed is None:
+      raise ValueError(f"無法解析的時間格式: {dt_input!r}")
+  else:
+    raise TypeError(f"不支援的輸入型別: {type(dt_input).__name__}")
+
+  # 若無時區資訊，預設視為 UTC+8；若有其他時區，則轉換為 UTC+8
+  if parsed.tzinfo is None or parsed.tzinfo.utcoffset(parsed) is None:
+    return parsed.replace(tzinfo=default_tz)
+  return parsed.astimezone(default_tz)
+
+
+def calculate_buffered_window(
+    start: datetime,
+    end: datetime,
+    buffer_minutes: int = BUFFER_MINUTES,
+) -> tuple[datetime, datetime]:
+  """
+    計算預約前後清潔緩衝區間：
+    租借時段為 [start, end]，前後各加 buffer_minutes，
+    回傳實際佔用區間 [buffered_start, buffered_end]。
+    """
+  delta = timedelta(minutes=buffer_minutes)
+  return start - delta, end + delta
+
+
+def validate_and_check_conflict(
+    start_input: datetime | str,
+    end_input: datetime | str,
+    existing_bookings: Iterable[Booking],
+    ignore_booking_id: Optional[str] = None,
+) -> CheckResult:
+  """
+    完整驗證與撞期偵測：
+    1. 解析時間並統一轉為 UTC+8
+    2. 檢查不得跨日、不得超出營業時間 (09:00 - 21:00)
+    3. 計算前後 15 分鐘緩衝區間
+    4. 偵測與既有訂單（含其緩衝區間）是否重疊
+       註：區間採半開區間 [A_start, A_end) 與 [B_start, B_end)
+       若 A_end == B_start，代表兩者「相鄰且剛好間隔 0 分鐘（即原租借時段已隔開 15+15 分鐘？）」
+       這裡請特別留意下方規則問題 #2 的說明！
+    """
+  try:
+    start_dt = parse_flexible_datetime(start_input)
+    end_dt = parse_flexible_datetime(end_input)
+  except (ValueError, TypeError) as exc:
+    return CheckResult(is_valid=False, reason=f"時間格式錯誤：{exc}")
+
+  if end_dt <= start_dt:
+    return CheckResult(is_valid=False, reason="結束時間必須晚於開始時間")
+
+  # 規則 2：不得跨日租借
+  if start_dt.date() != end_dt.date():
+    return CheckResult(is_valid=False, reason="不得跨日租借")
+
+  # 規則 1 & 2：不得在營業時間 (09:00 - 21:00) 外租借
+  open_dt = datetime.combine(start_dt.date(), BUSINESS_OPEN_TIME, tzinfo=TAIPEI_TZ)
+  close_dt = datetime.combine(start_dt.date(), BUSINESS_CLOSE_TIME, tzinfo=TAIPEI_TZ)
+
+  if start_dt < open_dt or end_dt > close_dt:
+    return CheckResult(
+        is_valid=False,
+        reason=(
+            f"租借時段超出營業時間（{BUSINESS_OPEN_TIME.strftime('%H:%M')}-"
+            f"{BUSINESS_CLOSE_TIME.strftime('%H:%M')}）"
+        ),
+    )
+
+  # 規則 3：計算前後 15 分鐘緩衝區間
+  req_buf_start, req_buf_end = calculate_buffered_window(start_dt, end_dt, BUFFER_MINUTES)
+
+  # 規則 4：撞期偵測
+  # 這裡採用「既有訂單的緩衝區間」與「新訂單的緩衝區間」是否有交集來判斷
+  for existing in existing_bookings:
+    if ignore_booking_id and existing.booking_id == ignore_booking_id:
+      continue
+
+    ex_buf_start, ex_buf_end = calculate_buffered_window(
+        existing.start, existing.end, BUFFER_MINUTES
+    )
+
+    # 兩段區間 [start_A, end_A) 與 [start_B, end_B) 重疊條件：start_A < end_B 且 start_B < end_A
+    # [整合] 共用緩衝時，只拿新訂單的緩衝區間比對既有訂單的「實際租借時段」
+    if _intervals_conflict(start_dt, end_dt, existing.start, existing.end):
+      return CheckResult(
+          is_valid=False,
+          reason=(
+              f"與既有訂單 {existing.booking_id} 衝突"
+              f"（既有租借 {existing.start.strftime('%H:%M')}-{existing.end.strftime('%H:%M')}，"
+              f"含緩衝 {ex_buf_start.strftime('%H:%M')}-{ex_buf_end.strftime('%H:%M')}）"
+          ),
+          buffered_start=req_buf_start,
+          buffered_end=req_buf_end,
+          conflicting_booking_id=existing.booking_id,
+      )
+
+  return CheckResult(
+      is_valid=True,
+      reason="可預約",
+      buffered_start=req_buf_start,
+      buffered_end=req_buf_end,
+  )
+
+# ---------------------------------------------------------------------
+# [整合] 以下為新增
+# ---------------------------------------------------------------------
+def _intervals_conflict(
+    start_a: datetime, end_a: datetime, start_b: datetime, end_b: datetime
+) -> bool:
+  """兩筆租借（皆為實際租借時段，不含緩衝）是否因緩衝而衝突。"""
+  delta = timedelta(minutes=BUFFER_MINUTES)
+  if SHARE_ADJACENT_BUFFER:
+    # 只需隔一段緩衝（15 分）
+    return start_a - delta < end_b and start_b < end_a + delta
+  # 兩邊緩衝都算（30 分）
+  return start_a - delta < end_b + delta and start_b - delta < end_a + delta
+
+
+def has_conflict(start_at: datetime, end_at: datetime, existing_bookings: Iterable) -> bool:
+  """
+    約定接口：新時段（不含緩衝）是否與既有占用中訂單衝突（含緩衝）。
+    existing_bookings 每筆可以是 Booking，或含 start_at / end_at 的 dict
+    （即 app.models.db.get_occupying_bookings 的輸出）。
+    """
+  start_at = parse_flexible_datetime(start_at)
+  end_at = parse_flexible_datetime(end_at)
+  for b in existing_bookings:
+    if isinstance(b, Booking):
+      ex_start, ex_end = b.start, b.end
+    else:
+      ex_start = parse_flexible_datetime(b["start_at"])
+      ex_end = parse_flexible_datetime(b["end_at"])
+    if _intervals_conflict(start_at, end_at, ex_start, ex_end):
+      return True
+  return False
+
+
+def overlaps_blackout(start_at: datetime, end_at: datetime, blackouts: Iterable[dict]) -> bool:
+  """
+    業主暫停時段檢查。目前規則：「實際租借時段」不可與暫停時段重疊；
+    緩衝能否落在暫停時段內，規格仍待確認，暫時允許。
+    blackouts 每筆含 date、is_all_day、start_at、end_at（get_blackouts 的輸出）。
+    """
+  start_at = parse_flexible_datetime(start_at)
+  end_at = parse_flexible_datetime(end_at)
+  for bo in blackouts:
+    if bo["is_all_day"]:
+      if start_at.date().isoformat() == bo["date"]:
+        return True
+    elif start_at < bo["end_at"] and bo["start_at"] < end_at:
+      return True
+  return False
+</script>
+<script type="text/plain" id="py_bridge">"""手機版的 Python 介面：頁面把資料交給這裡，由組員寫的模組計價與檢查。"""
+import json
+
+import scheduling as s
+from pricing import calculate_price
+from validation import validate_booking_form
+
+
+def price(duration, items_json):
+    try:
+        return json.dumps({"ok": True, **calculate_price(int(duration), json.loads(items_json))})
+    except (ValueError, TypeError, KeyError) as exc:
+        return json.dumps({"ok": False, "error": str(exc)})
+
+
+def _dt(v):
+    return s.parse_flexible_datetime(v) if v else None
+
+
+def check(form_json, start_iso, end_iso, now_iso, bookings_json, blackouts_json):
+    form = json.loads(form_json)
+    errors = validate_booking_form(form)
+    try:
+        start, end = _dt(start_iso), _dt(end_iso)
+    except ValueError:
+        errors["time"] = "請選擇日期與開始時間。"
+        return json.dumps(errors)
+    if start <= _dt(now_iso):
+        errors["time"] = "開始時間必須晚於現在。"
+        return json.dumps(errors)
+    r = s.validate_and_check_conflict(start, end, [])
+    if not r.is_valid:
+        errors["time"] = r.reason
+        return json.dumps(errors)
+    blackouts = [
+        {**b, "start_at": _dt(b.get("start_at")), "end_at": _dt(b.get("end_at"))}
+        for b in json.loads(blackouts_json)
+    ]
+    if s.overlaps_blackout(start, end, blackouts):
+        errors["time"] = "這段時間場地暫停開放，請選擇其他時段。"
+    elif s.has_conflict(start, end, json.loads(bookings_json)):
+        errors["time"] = f"這個時段（含前後 {s.BUFFER_MINUTES} 分鐘整理緩衝）已有預約，請選擇其他時段。"
+    return json.dumps(errors, ensure_ascii=False)
+</script>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const EQUIP=[{code:'table_chairs',name:'桌椅一套',price:50},{code:'therapy_bed',name:'體療床一張',price:50}];
+const STATUS={pending:'待確認',confirmed:'已確認',rejected:'已婉拒',cancelled:'已取消'};
+const OPEN=540,CLOSE=1260,BUF=15;
+const pad=n=>String(n).padStart(2,'0');
+const hm=m=>pad(Math.floor(m/60))+':'+pad(m%60);
+const toMin=t=>{const[h,m]=t.split(':').map(Number);return h*60+m};
+// 台北時間
+const tpeNow=()=>new Date(Date.now()+8*3600e3);
+const tpeISO=()=>tpeNow().toISOString().slice(0,19)+'+08:00';
+const todayStr=()=>tpeNow().toISOString().slice(0,10);
+const iso=(d,m)=>`${d}T${hm(m)}:00+08:00`;
+const minOf=s=>toMin(s.slice(11,16));
+const money=n=>'NT$ '+Number(n).toLocaleString();
+
+const st={day:todayStr(),bookings:[],blackouts:[],db:null,py:null,canAdmin:true,local:false};
+
+// ---------- 分頁 ----------
+function route(){const v=['book','query','admin'].includes(location.hash.slice(1))?location.hash.slice(1):'book';
+  document.querySelectorAll('section[data-view]').forEach(s=>s.classList.toggle('on',s.dataset.view===v));
+  document.querySelectorAll('nav a').forEach(a=>a.setAttribute('aria-current',a.dataset.v===v));}
+addEventListener('hashchange',route);route();
+
+// ---------- 預約表單 ----------
+for(let m=120;m<=720;m+=30)$('dur').insertAdjacentHTML('beforeend',`<option value="${m}">${Math.floor(m/60)} 小時${m%60?' 30 分':''}</option>`);
+$('dur').value='150';
+$('eq').innerHTML=EQUIP.map(e=>`<label class="chk"><input type="checkbox" value="${e.code}" class="eqc"><span>${e.name}</span><span>${money(e.price)}／次</span></label>`).join('');
+$('flame').addEventListener('change',()=>{$('flameBox').hidden=!$('flame').checked});
+
+function dayList(){const out=[],base=tpeNow();for(let i=0;i<14;i++){const d=new Date(base.getTime()+i*864e5);out.push(d.toISOString().slice(0,10))}return out}
+function renderDays(){const wk='日一二三四五六';
+  $('days').innerHTML=dayList().map((d,i)=>{const w=new Date(d+'T00:00:00Z').getUTCDay();
+    return `<button type="button" data-d="${d}" aria-pressed="${d===st.day}">${i?'週'+wk[w]:'今天'}<b>${+d.slice(5,7)}/${+d.slice(8)}</b></button>`}).join('')}
+$('days').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;st.day=b.dataset.d;renderDays();renderSlots();update()});
+
+const occupying=()=>st.bookings.filter(b=>b.status==='pending'||b.status==='confirmed');
+function renderSlots(){
+  const day=st.day,bs=occupying().filter(b=>b.start_at.slice(0,10)===day),bo=st.blackouts.filter(b=>b.date===day);
+  const now=day===todayStr()?minOf(tpeISO()):-1,s=toMin($('start').value||'00:00'),e=s+ +$('dur').value;
+  let h='';for(let m=OPEN;m<CLOSE;m+=30){
+    const busy=bs.some(b=>m<minOf(b.end_at)&&m+30>minOf(b.start_at))||bo.some(b=>b.is_all_day||(m<minOf(b.end_at)&&m+30>minOf(b.start_at)));
+    const buf=!busy&&bs.some(b=>m<minOf(b.end_at)+BUF&&m+30>minOf(b.start_at)-BUF);
+    const cls=m<=now?'past':busy?'busy':(m<e&&m+30>s)?'sel':buf?'buf':'';
+    h+=`<button type="button" class="${cls}" data-m="${m}" ${m<=now||busy?'disabled':''}>${hm(m)}</button>`}
+  $('slots').innerHTML=h}
+$('slots').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;$('start').value=hm(+b.dataset.m);renderSlots();update()});
+
+function items(){return [...document.querySelectorAll('.eqc:checked')].map(c=>{const e=EQUIP.find(x=>x.code===c.value);return{equipment_code:e.code,unit_price:e.price}})}
+function update(){
+  const s=toMin($('start').value||'00:00'),e=s+ +$('dur').value;
+  $('endTxt').textContent=$('start').value?`結束時間 ${hm(e)}${e>CLOSE?'（超過 21:00 營業時間）':''}`:'';
+  renderSlots();
+  if(!st.py){$('total').textContent='計算中…';return}
+  const r=JSON.parse(st.py.price(+$('dur').value,JSON.stringify(items())));
+  if(r.ok){$('vFee').textContent=money(r.venue_fee);$('eFee').textContent=money(r.equipment_fee);$('total').textContent=money(r.total_amount)}
+  else $('total').textContent='—';
+  return r}
+['start','dur'].forEach(id=>$(id).addEventListener('change',update));
+$('eq').addEventListener('change',update);
+
+function formData(){return{customer_name:$('name').value.trim(),email:$('email').value.trim(),phone:$('phone').value.trim(),
+  purpose:$('purpose').value.trim(),uses_open_flame:$('flame').checked,open_flame_details:$('flameTxt').value.trim()}}
+function runCheck(f,s,e){
+  const bk=occupying().map(b=>({booking_id:b.booking_id,start_at:b.start_at,end_at:b.end_at}));
+  const bo=st.blackouts.map(b=>({date:b.date,is_all_day:b.is_all_day,start_at:b.start_at||null,end_at:b.end_at||null}));
+  return JSON.parse(st.py.check(JSON.stringify(f),iso(st.day,s),iso(st.day,e),tpeISO(),JSON.stringify(bk),JSON.stringify(bo)))}
+function showErr(er){['time','phone','email','open_flame_details'].forEach(k=>{$('e_'+k).textContent=er[k]||''})}
+
+$('form').addEventListener('submit',async ev=>{ev.preventDefault();if(!st.py)return;
+  const f=formData(),s=toMin($('start').value),e=s+ +$('dur').value,price=update();
+  let er=runCheck(f,s,e);if(!price.ok)er.time=er.time||price.error;showErr(er);
+  if(Object.keys(er).length){$('e_'+Object.keys(er)[0])?.scrollIntoView({behavior:'smooth',block:'center'});return}
+  $('go').disabled=true;$('go').textContent='送出中…';
+  try{
+    let lock=null;
+    if(st.db){lock=st.db.doc('locks/'+st.day);const a=await lock.acquire({holder:'b'+Math.random().toString(36).slice(2),ttlMs:10000});
+      if(!a.acquired)throw new Error('有人正在預約同一天，請幾秒後再試一次。');
+      const snap=await st.db.collection('bookings').get();st.bookings=snap.docs.map(d=>d.data());
+      er=runCheck(f,s,e);if(Object.keys(er).length){showErr(er);renderSlots();throw null}}
+    const id=st.bookings.reduce((m,b)=>Math.max(m,b.booking_id||0),0)+1;
+    const doc={booking_id:id,start_at:iso(st.day,s),end_at:iso(st.day,e),duration_minutes:e-s,buffer_before_minutes:BUF,buffer_after_minutes:BUF,
+      ...f,customer_name:f.customer_name||null,purpose:f.purpose||null,uses_open_flame:f.uses_open_flame?1:0,open_flame_details:f.uses_open_flame?f.open_flame_details:null,
+      status:'pending',venue_fee:price.venue_fee,equipment_fee:price.equipment_fee,total_amount:price.total_amount,equipment:price.equipment_details,created_at:tpeISO()};
+    if(st.db)await st.db.doc('bookings/b'+id).set(doc);else{st.bookings.push(doc);refresh()}
+    $('bookMsg').innerHTML=`<div class="ok">預約申請已送出！訂單 #${id}，總金額 ${money(doc.total_amount)}，等待業主確認。可到「查詢」用手機或電子郵件查看。</div>`;
+    $('bookMsg').scrollIntoView({behavior:'smooth'});
+  }catch(x){if(x)$('bookMsg').innerHTML=`<div class="bad">${esc(x.message||'送出失敗，請再試一次。')}</div>`}
+  finally{$('go').disabled=false;$('go').textContent='送出預約'}});
+
+// ---------- 查詢 ----------
+function card(b,admin){
+  const eq=(b.equipment||[]).map(e=>`<div class="row"><span>${esc((EQUIP.find(x=>x.code===e.equipment_code)||{}).name||e.equipment_code)}</span><span>${money(e.subtotal)}</span></div>`).join('');
+  const acts=!admin?'':b.status==='pending'?`<div class="acts"><button class="y" data-a="confirmed" data-id="${b.booking_id}">確認</button><button data-a="rejected" data-id="${b.booking_id}">婉拒</button><button data-a="cancelled" data-id="${b.booking_id}">取消</button></div>`
+    :b.status==='confirmed'?`<div class="acts"><button data-a="cancelled" data-id="${b.booking_id}">取消</button></div>`:'';
+  return `<div class="card"><h3>#${esc(b.booking_id)} ${esc(b.start_at.slice(5,10).replace('-','/'))} ${esc(b.start_at.slice(11,16))}–${esc(b.end_at.slice(11,16))} <span class="tag ${esc(b.status)}">${STATUS[b.status]||esc(b.status)}</span></h3>
+    ${admin?`<div class="row"><span>聯絡人</span><span>${esc(b.customer_name||'（未填）')}｜${esc(b.phone)}</span></div><div class="row"><span>電子郵件</span><span>${esc(b.email)}</span></div>`:''}
+    ${b.purpose?`<div class="row"><span>使用目的</span><span>${esc(b.purpose)}</span></div>`:''}
+    <div class="row"><span>使用明火</span><span>${b.uses_open_flame?esc(b.open_flame_details):'否'}</span></div>
+    <div class="row"><span>場地費</span><span>${money(b.venue_fee)}</span></div>${eq}
+    <div class="row"><span>總金額</span><strong>${money(b.total_amount)}</strong></div>${acts}</div>`}
+$('qForm').addEventListener('submit',e=>{e.preventDefault();const q=$('q').value.trim();
+  const r=st.bookings.filter(b=>b.email===q||b.phone===q).sort((a,b)=>b.start_at.localeCompare(a.start_at));
+  $('qOut').innerHTML=r.length?r.map(b=>card(b,false)).join(''):'<div class="bad">查無符合的預約紀錄，請確認電子郵件或手機號碼。</div>'});
+
+// ---------- 業主 ----------
+const ALLOWED={pending:['confirmed','rejected','cancelled'],confirmed:['cancelled']};
+function renderAdmin(){
+  const order={pending:0,confirmed:1};
+  const list=[...st.bookings].sort((a,b)=>(order[a.status]??2)-(order[b.status]??2)||a.start_at.localeCompare(b.start_at));
+  $('adm').innerHTML=list.length?list.map(b=>card(b,st.canAdmin)).join(''):'<p class="note">目前沒有訂單。</p>';
+  $('boList').innerHTML=st.blackouts.length?[...st.blackouts].sort((a,b)=>a.date.localeCompare(b.date)).map(b=>`<div class="card"><div class="row"><span>${esc(b.date)}</span><span>${b.is_all_day?'整天':esc(b.start_at.slice(11,16))+'–'+esc(b.end_at.slice(11,16))}</span></div>${st.canAdmin?`<div class="acts"><button data-bo="${esc(b.id)}">刪除</button></div>`:''}</div>`).join(''):'<p class="note">尚未設定。</p>';
+  $('adminGate').innerHTML=st.canAdmin?'':'<div class="bad">只有業主（這個頁面的擁有者或編輯者）能審核訂單。</div>'}
+$('adm').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;
+  const bk=st.bookings.find(x=>x.booking_id==b.dataset.id),to=b.dataset.a;
+  if(!bk||!(ALLOWED[bk.status]||[]).includes(to))return;
+  b.disabled=true;
+  try{if(st.db)await st.db.doc('bookings/b'+bk.booking_id).update({status:to});else{bk.status=to;refresh()}}
+  catch(x){b.disabled=false;$('adminGate').innerHTML='<div class="bad">更新失敗，請再試一次。</div>'}});
+$('boForm').addEventListener('submit',async e=>{e.preventDefault();const d=$('boDate').value;if(!d)return;
+  const all=$('boAll').checked,s=$('boS').value,en=$('boE').value;
+  if(!all&&!(s&&en&&en>s)){$('adminGate').innerHTML='<div class="bad">結束時間必須晚於開始時間。</div>';return}
+  const id='o'+Date.now().toString(36),doc={id,date:d,is_all_day:all,start_at:all?null:iso(d,toMin(s)),end_at:all?null:iso(d,toMin(en))};
+  try{if(st.db)await st.db.doc('blackouts/'+id).set(doc);else{st.blackouts.push(doc);refresh()}
+    $('adminGate').innerHTML='<div class="ok">已新增暫停時段。既有訂單不會自動取消，請自行確認是否重疊。</div>'}
+  catch(x){$('adminGate').innerHTML='<div class="bad">新增失敗，請再試一次。</div>'}});
+$('boList').addEventListener('click',async e=>{const b=e.target.closest('button[data-bo]');if(!b)return;
+  try{if(st.db)await st.db.doc('blackouts/'+b.dataset.bo).delete();else{st.blackouts=st.blackouts.filter(x=>x.id!==b.dataset.bo);refresh()}}catch(x){}});
+$('boDate').value=todayStr();
+
+let refresh=function(){renderSlots();renderAdmin()};
+renderDays();update();refresh();
+
+// ---------- 資料：獨立版存在這支手機（localStorage） ----------
+const KEY='workshop-booking-demo-v1';
+st.local=true;
+try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s){st.bookings=s.bookings||[];st.blackouts=s.blackouts||[]}}catch(x){}
+const _refresh=refresh;
+refresh=function(){_refresh();try{localStorage.setItem(KEY,JSON.stringify({bookings:st.bookings,blackouts:st.blackouts}))}catch(x){}};
+refresh();
+
+// ---------- Python（Pyodide） ----------
+(async()=>{
+  try{
+    await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/pyodide/v0.27.2/full/pyodide.js';s.onload=ok;s.onerror=no;document.body.appendChild(s)});
+    $('py').textContent='Python 啟動中…（第一次約需 10–20 秒）';
+    const py=await loadPyodide();
+    for(const n of['pricing','validation','scheduling','bridge'])py.FS.writeFile(n+'.py',$('py_'+n).textContent);
+    const br=py.pyimport('bridge');
+    st.py={price:(d,i)=>br.price(d,i),check:(...a)=>br.check(...a)};
+    $('py').textContent='✓ 計價與檢查由 Python 執行（子菱 pricing、validation／亦翔 scheduling）';
+    $('go').disabled=false;update();
+  }catch(x){$('py').textContent='Python 載入失敗，請重新整理頁面。'}
+})();
+}
+</script>
+</body>
+</html>
